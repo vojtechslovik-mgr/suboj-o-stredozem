@@ -29,6 +29,7 @@
   .pad svg { width: 46%; fill: currentColor; pointer-events: none; }
   #sys { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(6px + env(safe-area-inset-bottom)); z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: max-content; max-width: 96vw; }
   #sys.mid { max-width: calc(100vw - 4 * min(17vh, 10vw, 104px) - 60px); }
+  @media (max-height: 420px) { #sys:not(.mid) button { font-size: 14px; padding: 6px 11px; } }
   @media (max-aspect-ratio: 3/2) { #pads.two ~ #sys.mid { bottom: auto; top: calc(6px + env(safe-area-inset-top)); max-width: 96vw; } }
   button { font-size: 16px; font-weight: 700; min-height: 40px; padding: 6px 16px; border-radius: 10px; border: 2px solid #7a6458; background: rgba(43, 28, 36, .92); color: #ffe9b0; cursor: pointer; }
   button.main { background: #4f8a3f; border-color: #8fe07a; color: #fff; }
@@ -40,6 +41,7 @@
   #dlg .row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 14px; }
   #code { font: 700 44px ui-monospace, monospace; letter-spacing: 6px; color: #8fe07a; -webkit-user-select: text; user-select: text; }
   #join { width: 190px; font: 700 28px ui-monospace, monospace; text-align: center; letter-spacing: 4px; padding: 6px; border-radius: 10px; border: 2px solid #7a6458; background: #150d12; color: #fff; }
+  .nick { width: 190px; font: 600 18px system-ui, sans-serif; text-align: center; padding: 8px; border-radius: 10px; border: 2px solid #7a6458; background: #150d12; color: #fff; }
   #turn { position: fixed; inset: 0; z-index: 6; display: none; place-items: center; background: #0b0a0d; color: #ffe9b0; font-size: 22px; text-align: center; padding: 20px; }
   @media (orientation: portrait) { body.touch #turn { display: grid; } }
 </style>
@@ -63,8 +65,8 @@
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const W = 1280, H = 720, GROUND = 610, GRAV = 0.8;
-const MAXP = 4, SLOTS = [0, 1, 2, 3];
-const PCOL = ["#5db7ff", "#ff7a5c", "#7fdc6a", "#d79bff"];
+const MAXP = 5, SLOTS = [0, 1, 2, 3, 4];
+const PCOL = ["#5db7ff", "#ff7a5c", "#7fdc6a", "#d79bff", "#ffd34d"];
 const AUTHORS = ["Lochna", "Puník", "Vojto", "Claude"];
 const $ = (id) => document.getElementById(id);
 let touch = false, credits = 0;
@@ -73,6 +75,23 @@ const okKey = () => touch ? "Tlačidlo Ďalej" : "F alebo I";
 // mine = čísla hráčov na tomto zariadení, guests = pripojené zariadenia (len u hostiteľa)
 const net = { role: null, mine: [], want: 1, guests: [], code: "", ev: [], conn: null, peer: null, seq: 0, last: 0, hold: false };
 const mine = () => net.role ? net.mine : game.players;
+// Prezývky: vlastné ostávajú v prehliadači, cudzie sa vždy očistia a skrátia. Kreslia sa len na plátno.
+const cleanNick = (v) => typeof v !== "string" ? "" : [...v.slice(0, 60).normalize("NFC").replace(/\p{M}{2,}/gu, "").replace(/[\p{C}\p{Z}]+/gu, " ").trim()].slice(0, 12).join("").trim();
+let myNicks = ["", ""];
+try { myNicks = [0, 1].map((i) => cleanNick(localStorage.getItem("prezyvka" + i))); } catch { /* bez ukladania */ }
+function setNick(i, v) {
+  myNicks[i] = cleanNick(v); syncNicks();
+  try { localStorage.setItem("prezyvka" + i, myNicks[i]); } catch { /* bez ukladania */ }
+}
+function syncNicks() {
+  if (net.role === "guest") return; // pripojený ich dostane od hostiteľa
+  game.nick = SLOTS.map(() => "");
+  mine().forEach((p, i) => game.nick[p] = myNicks[i] ?? "");
+  for (const g of net.guests) g.slots.forEach((p, i) => game.nick[p] = g.nicks[i] ?? "");
+}
+const nameOf = (p) => game.nick[p] || `Hráč ${p + 1}`;
+const shortName = (f) => game.nick[f.p] || f.c.name;
+const fullName = (f) => game.nick[f.p] || `hráč ${f.p + 1}: ${f.c.name}`;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ───────────── VSTUP ─────────────
@@ -120,7 +139,7 @@ addEventListener("keydown", (e) => {
   else if (e.code === "KeyM") muted = !muted;
   else if (e.code === "KeyN") cmd("help");
   else if (e.code === "KeyC" && game.screen === "mode") cmd("credits");
-  else if (/^(Digit|Numpad)[1-4]$/.test(e.code) && game.screen === "mode") cmd("count", { n: +e.code.at(-1) });
+  else if (/^(Digit|Numpad)[1-3]$/.test(e.code) && game.screen === "mode") cmd("count", { n: +e.code.at(-1) });
   else if (e.code === "KeyQ" && paused && !help) cmd("menu");
 });
 addEventListener("keyup", (e) => { const k = KEYMAP[e.code]; if (k) localKey(k[0], k[1], false); });
@@ -441,7 +460,7 @@ const DIFFS = [
 const diff = () => DIFFS[game.diff];
 // Prispôsobenie počtu hráčov: count = počet potvôr, hp a dmg = ich život a údery, boss = život draka
 const SQUADS = [null, { count: 0.55, hp: 0.8, dmg: 0.67, boss: 0.5 }, { count: 1, hp: 1, dmg: 1, boss: 1 }, { count: 1.55, hp: 1.15, dmg: 1.25, boss: 1.6 }, { count: 2, hp: 1.3, dmg: 1.45, boss: 2.2 }];
-const squad = () => SQUADS[game.players.length];
+const squad = () => SQUADS[Math.min(game.players.length, 4)]; // piati majú to isté ako štyria
 const LEVELS = [
   { name: "Škreti v Morii", arena: 2, waves: [["goblin", "goblin", "archer", "goblin", "goblin"], ["goblin", "archer", "goblin", "captain", "archer", "goblin", "goblin"], ["captain", "archer", "goblin", "goblin", "captain", "archer", "goblin", "captain"]] },
   { name: "Pavúky v Temnom lese", arena: 6, waves: [["spider", "spider", "spider", "spider", "spider"], ["spider", "queen", "spider", "spider", "spider", "spider"], ["queen", "spider", "spider", "queen", "spider", "spider", "spider"]] },
@@ -459,7 +478,7 @@ const DODGE = { tap: 16, safe: 11, total: 28, cd: 95, speed: 13 };
 // ───────────── STAV ─────────────
 let paused = false, help = false;
 const game = {
-  screen: "mode", mode: "vs", diff: 1, level: 0, wave: 0, queue: [], spawnT: 0, rest: 0, won: false, stats: [], saved: [], cursor: [0, 9, 2, 13], ready: [false, false, false, false], count: 2, players: [0, 1], wins: [0, 0],
+  screen: "mode", mode: "vs", diff: 1, level: 0, wave: 0, queue: [], spawnT: 0, rest: 0, won: false, stats: [], saved: [], cursor: [0, 9, 2, 13, 5], ready: SLOTS.map(() => false), nick: SLOTS.map(() => ""), count: 2, players: [0, 1], wins: [0, 0],
   round: 1, phase: "intro", t: 0, clock: 0, msg: "", winner: -1,
   arena: Math.floor(Math.random() * VS_ARENAS),
 };
@@ -474,13 +493,13 @@ function makeFighter(p, c) {
     block: false, stun: 0, stunSafe: 0, inv: 0, mithril: 0, dot: null, flash: 0, walk: 0, w: 24 * c.wide };
 }
 function toMenu() {
-  game.screen = "select"; game.ready = [false, false, false, false]; paused = false; fighters = []; mobs = []; input.clear(); seats();
+  game.screen = "select"; game.ready = SLOTS.map(() => false); paused = false; fighters = []; mobs = []; input.clear(); seats();
 }
 // Skúšobná fáza: všetko funguje, ale nikto neprehrá a energia sa rýchlo dopĺňa
 const practicing = () => game.screen === "fight" && game.phase === "practice";
 const live = () => game.phase === "fight" || game.phase === "practice";
 function startPractice() {
-  if (coop()) { startLevel(0); addMob("goblin", game.players.length % 2 ? 860 : 640).passive = true; } // cvičný škret
+  if (coop()) { startLevel(0); addMob("goblin", game.players.length === 5 ? 1060 : game.players.length % 2 ? 860 : 640).passive = true; } // cvičný škret
   else startMatch();
   game.phase = "practice";
 }
@@ -501,7 +520,7 @@ function resetWorld(arena) {
 function onEscape() {
   if (game.screen === "fight") { paused = !paused; input.clear(); }
   else if (game.screen === "end") toMenu();
-  else if (game.screen === "select") { game.screen = "mode"; game.ready = [false, false, false, false]; input.clear(); }
+  else if (game.screen === "select") { game.screen = "mode"; game.ready = SLOTS.map(() => false); input.clear(); }
 }
 
 // ───────────── BOJ ─────────────
@@ -926,7 +945,7 @@ function coopFlow() {
 function endRound(w, reason) {
   game.phase = "over"; game.t = 0; game.winner = w;
   if (w < 0) game.msg = "Remíza, kolo sa opakuje";
-  else { game.wins[w]++; game.msg = `${reason}${fighters[w].c.name} (hráč ${w + 1}) vyhráva kolo`; }
+  else { game.wins[w]++; game.msg = `${reason}${fighters[w].c.name} (${game.nick[w] || `hráč ${w + 1}`}) vyhráva kolo`; }
 }
 function updateFight() {
   game.t++;
@@ -986,7 +1005,7 @@ function updateSelect() {
     game.cursor[p] = c;
     if (h.attack) { game.ready[p] = true; beep(400, 800, 0.15, "triangle"); }
   }
-  if (game.players.every((p) => game.ready[p])) startPractice();
+  if (!net.role && game.players.every((p) => game.ready[p])) startPractice(); // pri viacerých zariadeniach dá štart zakladateľ
 }
 function updateEnd() {
   game.t++; updateFx();
@@ -1186,7 +1205,10 @@ function drawFighter(f) {
   } else if (f.down) {
     if (fighters.length > 1) text("Pomôž mi!", 0, -62, 18, PCOL[f.p]);
     ctx.strokeStyle = "#8fe07a"; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, -30, 46, -1.57, -1.57 + 6.28 * f.rev / 120); if (f.rev) ctx.stroke();
-  } else if (!f.inv) poly(PCOL[f.p], -7, -f.c.h - 34, 7, -f.c.h - 34, 0, -f.c.h - 24);
+  } else if (!f.inv) {
+    poly(PCOL[f.p], -7, -f.c.h - 34, 7, -f.c.h - 34, 0, -f.c.h - 24);
+    if (game.nick[f.p]) text(game.nick[f.p], 0, -f.c.h - 41, 16, PCOL[f.p]);
+  }
   ctx.save();
   const dead = game.phase === "over" && f.hp <= 0;
   if (f.down) ctx.rotate(-f.dir * 1.5);
@@ -1330,7 +1352,7 @@ function drawHelp() {
   text("Ovládanie a pravidlá", W / 2, 58, 40, "#ffd98a");
   mine().forEach((p, n) => {
     const x = n ? 670 : 40, m = MOVEKEYS[n], k = KEYNAMES[n], c = CHARS[game.cursor[p]];
-    text(`Hráč ${p + 1}: ${c.name}`, x, 108, 26, PCOL[p], "left");
+    text(`${nameOf(p)}: ${c.name}`, x, 108, 26, PCOL[p], "left");
     [[[m.left, m.right], "Pohyb"], [[m.up], "Skok, aj na plošiny"], [[m.down], "Obrana (držať)"],
       [["2×", m.left], "Úskok doľava"], [["2×", m.right], "Úskok doprava"],
       [[k[0]], `Rýchly úder: ${c.wpn.name}`], [[k[0], "držať"], "Silný úder: pomalý, prelomí obranu"],
@@ -1341,7 +1363,7 @@ function drawHelp() {
       text(s, x + (touch ? 142 : 116), y + 6, 18, i === 8 ? "#ffd98a" : "#f2e9d8", "left", undefined, touch ? 430 : 455);
     });
   });
-  (coop() ? ["Hrať môže jeden až štyria hráči, navzájom sa nezrania. Čakajú vás tri levely: škreti, pavúky a drak Šmak.",
+  (coop() ? ["Hrať môže jeden až päť hráčov, navzájom sa nezrania. Čakajú vás tri levely: škreti, pavúky a drak Šmak.",
     "Body: zranenie potvor, odmena za každú porazenú, 100 za oživenie, mínus 50 za pád. Po leveli uvidíte, kto ako bojoval.",
     "Keď spoluhráč padne, postav sa k nemu na dve sekundy a oživíš ho. Keď padnú všetci, level sa opakuje.",
     "Výkričník nad potvorou: chystá sa zaútočiť. Červený pás na zemi: drak preletí nízko. Vyskoč na stupienok. Keď drak pristane, útočte!",
@@ -1362,22 +1384,22 @@ function drawHud() {
   s.addColorStop(0, "rgba(8,6,10,.72)"); s.addColorStop(0.85, "rgba(8,6,10,.6)"); s.addColorStop(1, "rgba(8,6,10,0)");
   ctx.fillStyle = s; ctx.fillRect(0, 0, W, 160);
   const many = fighters.length > 2;
-  if (many) fighters.forEach((f, i) => { // traja a štyria: úzke stĺpce
-    const x = [20, 288, 744, 1012][i], here = mine().includes(f.p), k = keysOf(f.p), full = f.rage >= 100;
-    text(f.c.name, x, 28, 20, PCOL[f.p], "left", undefined, 160);
-    if (!practicing()) text(`${points(game.stats[f.p])} b.`, x + 248, 28, 18, "#ffd98a", "right");
-    bar(x, 38, 248, 16, f.shownHp / f.c.hp, "#f3d9a0"); ctx.fillStyle = f.hp / f.c.hp > 0.3 ? "#5fae4e" : "#d8432f"; ctx.fillRect(x, 38, 248 * f.hp / f.c.hp, 16);
+  if (many) fighters.forEach((f, i) => { // traja až piati: úzke stĺpce
+    const five = fighters.length === 5, w = five ? 236 : 248, x = five ? 18 + i * 252 : [20, 288, 744, 1012][i], here = mine().includes(f.p), k = keysOf(f.p), full = f.rage >= 100;
+    text(shortName(f), x, 28, 20, PCOL[f.p], "left", undefined, 155);
+    if (!practicing()) text(`${points(game.stats[f.p])} b.`, x + w, 28, 18, "#ffd98a", "right");
+    bar(x, 38, w, 16, f.shownHp / f.c.hp, "#f3d9a0"); ctx.fillStyle = f.hp / f.c.hp > 0.3 ? "#5fae4e" : "#d8432f"; ctx.fillRect(x, 38, w * f.hp / f.c.hp, 16);
     bar(x, 60, 200, 5, f.guard / 100, "#9fc3e8"); bar(x, 71, 200, 9, f.rage / 100, full ? "#ffd34d" : "#b9791f");
     if (!here) return;
-    text(`${k[2]}: ${f.c.sp.name}`, x, 102, 15, full ? "#ffd34d" : "#c9bda6", "left", undefined, 248);
-    text(`${k[1]}: ${f.c.ab.name}` + (f.cd ? ` (${(f.cd / 60).toFixed(1)} s)` : ""), x, 124, 15, f.cd ? "#8f867a" : "#f2e9d8", "left", undefined, 248);
+    text(`${k[2]}: ${f.c.sp.name}`, x, 102, 15, full ? "#ffd34d" : "#c9bda6", "left", undefined, w);
+    text(`${k[1]}: ${f.c.ab.name}` + (f.cd ? ` (${(f.cd / 60).toFixed(1)} s)` : ""), x, 124, 15, f.cd ? "#8f867a" : "#f2e9d8", "left", undefined, w);
   });
   else for (const f of fighters) {
     const R = f.p === 1, x = R ? W - 540 : 40, ax = R ? W - 40 : 40, al = R ? "right" : "left";
     bar(x, 44, 500, 22, f.shownHp / f.c.hp, "#f3d9a0", R);
     ctx.fillStyle = f.hp / f.c.hp > 0.3 ? "#5fae4e" : "#d8432f";
     const v = 500 * f.hp / f.c.hp; ctx.fillRect(R ? x + 500 - v : x, 44, v, 22);
-    text(f.c.name, ax, 34, 24, PCOL[f.p], al);
+    text(game.nick[f.p] ? `${game.nick[f.p]}: ${f.c.name}` : f.c.name, ax, 34, 24, PCOL[f.p], al, undefined, 420);
     bar(R ? W - 340 : 40, 74, 300, 6, f.guard / 100, "#9fc3e8", R);
     const full = f.rage >= 100;
     bar(R ? W - 340 : 40, 88, 300, 12, f.rage / 100, full ? "#ffd34d" : "#b9791f", R);
@@ -1394,8 +1416,11 @@ function drawHud() {
   }
   if (coop() && !practicing()) {
     if (!many) for (const { p } of fighters) text(`${points(game.stats[p])} b.`, p ? W - 540 : 540, 34, 22, "#ffd98a", p ? "left" : "right");
+    if (fighters.length === 5) text(`Level ${game.level + 1}/${LEVELS.length}   ${diff().name}` + (boss ? "" : `   Potvory: ${mobs.length + game.queue.length}`), W / 2, boss ? 204 : 150, 18, "#ffe9b0");
+    else {
     text(`Level ${game.level + 1}/${LEVELS.length}`, W / 2, 42, 24, "#ffe9b0", "center", undefined, 180); text(diff().name, W / 2, 94, 16, "#c9bda6");
     if (!boss) text(`Potvory: ${mobs.length + game.queue.length}`, W / 2, 70, 18, "#c9bda6");
+    }
   } else if (!practicing()) text(String(Math.ceil(game.clock / 60)), W / 2, 66, 36);
   else {
     ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(240, 156, W - 480, 36);
@@ -1447,8 +1472,8 @@ function drawScore(y) { // vyhodnotenie hráčov
   if (fighters.length !== 2) return drawScoreTable(y);
   const [f, g] = fighters, a = game.stats[f.p], b = game.stats[g.p], pa = points(a), pb = points(b);
   ctx.fillStyle = "rgba(8,6,10,.88)"; ctx.fillRect(290, y, 700, 306);
-  text(pa === pb ? "Rovnako dobrí bojovníci!" : `Viac bodov má hráč ${(pa > pb ? f : g).p + 1}: ${(pa > pb ? f : g).c.name}`, W / 2, y + 36, 26, "#ffd98a");
-  for (const h of [f, g]) text(h.c.name, h === g ? 870 : 410, y + 72, 22, PCOL[h.p]);
+  text(pa === pb ? "Rovnako dobrí bojovníci!" : `Viac bodov má ${fullName(pa > pb ? f : g)}`, W / 2, y + 36, 26, "#ffd98a");
+  for (const h of [f, g]) text(shortName(h), h === g ? 870 : 410, y + 72, 22, PCOL[h.p]);
   [["Body", pa, pb], ["Porazené potvory", a.kills, b.kills], ["Spôsobené zranenie", Math.round(a.dmg), Math.round(b.dmg)],
     ["Presnosť úderov", accuracy(a), accuracy(b), " %"], ["Oživenie spoluhráča", a.revives, b.revives], ["Pády", a.downs, b.downs, "", true],
   ].forEach(([s, u, v, unit = "", less], i) => {
@@ -1456,12 +1481,12 @@ function drawScore(y) { // vyhodnotenie hráčov
     text(s, W / 2, yy, 19, "#c9bda6"); text(u + unit, 410, yy, size, best(u, v)); text(v + unit, 870, yy, size, best(v, u));
   });
 }
-function drawScoreTable(y) { // jeden, traja alebo štyria hráči
+function drawScoreTable(y) { // jeden alebo traja až piati hráči
   const n = fighters.length, S = fighters.map((f) => game.stats[f.p]), P = S.map(points), top = Math.max(...P), best = fighters.filter((f, i) => P[i] === top);
-  const x0 = n === 1 ? 400 : 230, cx = (i) => n === 1 ? 800 : 590 + i * (n === 3 ? 185 : 135);
+  const x0 = n === 1 ? 400 : 230, cx = (i) => n === 1 ? 800 : n === 5 ? 535 + i * 118 : 590 + i * (n === 3 ? 185 : 135);
   ctx.fillStyle = "rgba(8,6,10,.88)"; ctx.fillRect(x0 - 30, y, W - 2 * (x0 - 30), 306);
-  text(n === 1 ? "Tvoj výsledok" : best.length > 1 ? "Najlepší sú rovnako dobrí!" : `Najviac bodov má hráč ${best[0].p + 1}: ${best[0].c.name}`, W / 2, y + 36, 26, "#ffd98a");
-  fighters.forEach((f, i) => text(f.c.name, cx(i), y + 72, 19, PCOL[f.p], "center", undefined, 128));
+  text(n === 1 ? "Tvoj výsledok" : best.length > 1 ? "Najlepší sú rovnako dobrí!" : `Najviac bodov má ${fullName(best[0])}`, W / 2, y + 36, 26, "#ffd98a");
+  fighters.forEach((f, i) => text(shortName(f), cx(i), y + 72, 19, PCOL[f.p], "center", undefined, n === 5 ? 108 : 128));
   [["Body", P], ["Porazené potvory", S.map((s) => s.kills)], ["Spôsobené zranenie", S.map((s) => Math.round(s.dmg))], ["Presnosť úderov", S.map(accuracy), " %"],
     ...(n > 1 ? [["Oživenie spoluhráča", S.map((s) => s.revives)]] : []), ["Pády", S.map((s) => s.downs), "", true],
   ].forEach(([s, v, unit = "", less], r) => {
@@ -1486,7 +1511,7 @@ function drawCredits() {
 function drawMode() {
   ctx.drawImage(backdrops[0], 0, 0); ctx.fillStyle = "rgba(10,8,12,.72)"; ctx.fillRect(0, 0, W, H);
   text("Súboj o Stredozem", W / 2, 100, 56, "#ffd98a");
-  text(net.role ? `Počet hráčov: ${game.players.length}. Toto zariadenie ovláda hráča ${net.mine.map((p) => p + 1).join(" a ")}` + (net.role === "host" ? `. Kód hry: ${net.code}` : "") : "Vyberte si, ako chcete hrať", W / 2, 150, 24, net.role ? PCOL[net.mine[0]] ?? "#e0d5c0" : "#e0d5c0");
+  text(net.role ? `Pripojení hráči: ${game.players.length}. Na tomto zariadení: ${net.mine.map(nameOf).join(" a ")}` + (net.role === "host" ? `. Kód hry: ${net.code}` : "") : "Vyberte si, ako chcete hrať", W / 2, 150, 24, net.role ? PCOL[net.mine[0]] ?? "#e0d5c0" : "#e0d5c0");
   text(`Vytvorili: ${AUTHORS.slice(0, -1).join(", ")} a ${AUTHORS.at(-1)}`, W / 2, 182, 17, "#c9bda6");
   const fig = (i, x, s, dir) => { const c = CHARS[i]; ctx.save(); ctx.translate(x, 450); ctx.scale(dir * s * c.h / 100, s * c.h / 100); drawFigure(c, { arm: -0.3, wrist: -0.6 }); ctx.restore(); };
   for (const [i, id, name, a, b] of [[0, "vs", "Súboj", "Hráč proti hráčovi,", "na dve víťazné kolá"], [1, "coop", "Spolu proti potvorám", "V jednom tíme proti škretom,", "pavúkom a drakovi"]]) {
@@ -1497,9 +1522,10 @@ function drawMode() {
     if (i) text(`${a} ${b}`, x + 270, 482, 20, undefined, "center", undefined, 500); else { text(a, x + 270, 520, 21); text(b, x + 270, 552, 21); }
     if (i) {
       text("Hráči:", x + 95, 523, 20, "#c9bda6");
-      SLOTS.forEach((k) => {
-        const dx = x + 165 + k * 90, sel = on && game.players.length === k + 1 || !on && !net.role && game.count === k + 1;
-        ctx.fillStyle = sel ? "#3f6f9a" : "rgba(0,0,0,.35)"; ctx.fillRect(dx, 501, 80, 32); text(k + 1, dx + 40, 524, 20, sel ? "#fff" : "#a89c8c");
+      if (net.role) text(`pripojení ${game.players.length}, najviac ${MAXP}`, x + 165, 523, 20, "#ffe9b0", "left");
+      else ["Jeden", "Dvaja", "Viac zariadení"].forEach((s, k) => {
+        const dx = x + 165 + k * 120, sel = game.count === k + 1;
+        ctx.fillStyle = sel ? "#3f6f9a" : "rgba(0,0,0,.35)"; ctx.fillRect(dx, 501, 110, 32); text(s, dx + 55, 524, k > 1 ? 16 : 19, sel ? "#fff" : "#a89c8c", "center", undefined, 104);
       });
       text("Náročnosť:", x + 95, 565, 20, "#c9bda6");
       DIFFS.forEach((d, k) => {
@@ -1513,7 +1539,7 @@ function drawMode() {
   ctx.save(); ctx.translate(1050, 452); ctx.scale(0.72, 0.72); drawDragon({ x: 0, y: 0, dir: -1, state: "land", aim: null, st: 0, flash: 0 }); ctx.restore();
   fig(0, 740, 0.95, 1); fig(3, 835, 0.95, 1);
   if (touch) text("Ťukni na mód a ešte raz ho potvrď", W / 2, 640, 22, "#c9bda6");
-  else text(`A D alebo ← → = vybrať     ${coop() ? "W S alebo ↑ ↓ = náročnosť     1 až 4 = počet hráčov     " : ""}F alebo I = potvrdiť     N = ovládanie     C = autori`, W / 2, 634, 19, "#c9bda6");
+  else text(`A D alebo ← → = vybrať     ${coop() ? "W S alebo ↑ ↓ = náročnosť     1 2 3 = hráči     " : ""}F alebo I = potvrdiť     N = ovládanie     C = autori`, W / 2, 634, 19, "#c9bda6");
 }
 function drawGlumLair() { // v tme nad Bilbom občas zažmurkajú oči
   const x = 1058, y = 4, here = game.players.filter((p) => game.cursor[p] === GLUM), t = performance.now() % 5200;
@@ -1530,12 +1556,14 @@ function drawGlumLair() { // v tme nad Bilbom občas zažmurkajú oči
   text("Glum", x + 150, y + 54, 17);
   for (const p of here) {
     const o = p * 5; ctx.strokeStyle = PCOL[p]; ctx.lineWidth = game.ready[p] ? 6 : 3; ctx.strokeRect(x + o, y + o, 194 - 2 * o, 64 - 2 * o);
-    text(`Hráč ${p + 1}`, p % 2 ? x + 184 - (p > 1 ? o : 0) : x + 10 + (p > 1 ? o : 0), y + (p > 1 ? 40 : 24), 14, PCOL[p], p % 2 ? "right" : "left");
+    text(nameOf(p), p % 2 ? x + 184 - (p > 1 ? o : 0) : x + 10 + (p > 1 ? o : 0), y + 24 + 16 * (p >> 1), 14, PCOL[p], p % 2 ? "right" : "left");
   }
 }
 function drawSelect() {
   ctx.drawImage(backdrops[0], 0, 0); ctx.fillStyle = "rgba(10,8,12,.78)"; ctx.fillRect(0, 0, W, H);
-  text(coop() ? "Spolu proti potvorám" : "Súboj o Stredozem", W / 2, 50, 40, "#ffd98a");
+  const set = game.players.filter((p) => game.ready[p]).length;
+  if (net.role) text(`Pripravení ${set} z ${game.players.length}. ` + (net.role === "host" ? `${touch ? "" : "Medzerník alebo "}${touch ? "T" : "t"}lačidlo Štart = začať` : "Hru spustí zakladateľ"), W / 2, 48, 27, set === game.players.length ? "#8fe07a" : "#ffd98a", "center", undefined, 780);
+  else text(coop() ? "Spolu proti potvorám" : "Súboj o Stredozem", W / 2, 50, 40, "#ffd98a");
   drawGlumLair();
   CHARS.forEach((c, i) => {
     if (i === GLUM) return;
@@ -1545,21 +1573,21 @@ function drawSelect() {
     text(c.name, x + 97, y + 121, 17);
     for (const p of game.players) if (game.cursor[p] === i) {
       const o = p * 6; ctx.strokeStyle = PCOL[p]; ctx.lineWidth = game.ready[p] ? 6 : 3; ctx.strokeRect(x + o, y + o, 194 - 2 * o, 128 - 2 * o);
-      text(`Hráč ${p + 1}`, p % 2 ? x + 184 - (p > 1 ? o : 0) : x + 10 + (p > 1 ? o : 0), y + (p > 1 ? 43 : 25), 15, PCOL[p], p % 2 ? "right" : "left");
+      text(nameOf(p), p % 2 ? x + 184 - (p > 1 ? o : 0) : x + 10 + (p > 1 ? o : 0), y + 25 + 18 * (p >> 1), 15, PCOL[p], p % 2 ? "right" : "left");
     }
   });
   const how = (p) => game.ready[p] ? touch || !mine().includes(p) ? "Pripravený" : `Pripravený (${keysOf(p)[1]} = zmeniť)` : !mine().includes(p) ? "Vyberá si…" : touch ? "Ťukni na postavu, znova = potvrdiť" : `Vyber: ${mine().indexOf(p) ? "šípky" : "WASD"}, potvrď: ${keysOf(p)[0]}`;
-  if (game.players.length > 2) game.players.forEach((p, i, all) => { // traja a štyria: úzke stĺpce
+  if (game.players.length > 2) game.players.forEach((p, i, all) => { // traja až piati: úzke stĺpce
     const w = 1224 / all.length - 12, x = 28 + i * (w + 12), c = CHARS[game.cursor[p]], k = keysOf(p), row = (s, y, col, size = 16) => text(s, x + 12, y, size, col, "left", undefined, w - 24);
     ctx.fillStyle = "rgba(20,16,20,.85)"; ctx.fillRect(x, 486, w, 192); ctx.fillStyle = PCOL[p]; ctx.fillRect(x, 486, w, 4);
-    row(`Hráč ${p + 1}: ${c.name}`, 516, PCOL[p], 22); row(how(p), 541, game.ready[p] ? "#8fe07a" : "#c9bda6", 15);
+    row(`${nameOf(p)}: ${c.name}`, 516, PCOL[p], 22); row(how(p), 541, game.ready[p] ? "#8fe07a" : "#c9bda6", 15);
     row(`Život ${c.hp}   Rýchlosť ${c.spd.toFixed(1)}   ${isSmall(c) ? "Malý" : "Veľký"}`, 567, "#c9bda6"); row(`${k[0]}: ${c.wpn.name}`, 594, "#f2e9d8"); row(`${k[1]}: ${c.ab.name}`, 621, "#f2e9d8"); row(`${k[2]}: ${c.sp.name}`, 648, "#ffd98a");
   });
   else for (const p of game.players) {
     const c = CHARS[game.cursor[p]], x = p ? 652 : 28, k = keysOf(p);
     ctx.fillStyle = "rgba(20,16,20,.85)"; ctx.fillRect(x, 486, 600, 192);
     ctx.fillStyle = PCOL[p]; ctx.fillRect(x, 486, 600, 4);
-    text(c.name, x + 16, 520, 26, PCOL[p], "left");
+    text(game.nick[p] ? `${game.nick[p]}: ${c.name}` : c.name, x + 16, 520, 26, PCOL[p], "left", undefined, 330);
     text(how(p), x + 584, 518, 17, game.ready[p] ? "#8fe07a" : "#c9bda6", "right");
     text(`Život ${c.hp}   Rýchlosť ${c.spd.toFixed(1)}   ${isSmall(c) ? "Malý: schová sa v domčeku" : "Veľký: vyskočí na vysoké plošiny"}`, x + 16, 545, 16, "#c9bda6", "left");
     text(`${k[0]}  ${c.wpn.name} (podržať = silný úder)`, x + 16, 572, 18, "#f2e9d8", "left");
@@ -1567,7 +1595,7 @@ function drawSelect() {
     text(`${k[2]}  ${c.sp.name}: ${c.sp.desc}`, x + 16, 626, 18, "#ffd98a", "left", undefined, 570);
     if (!touch && mine().includes(p)) text(mine().indexOf(p) ? "Pohyb ← →    Skok ↑    Obrana ↓    Úskok 2× ← alebo 2× →" : "Pohyb A D    Skok W    Obrana S    Úskok 2× A alebo 2× D", x + 16, 660, 16, "#c9bda6", "left");
   }
-  text((coop() ? `Náročnosť: ${diff().name}. Tri levely: škreti, pavúky a drak.` : "Hrá sa na dve víťazné kolá.") + " Špeciálny útok sa nabíja bojom." + (touch ? "" : "     N = ovládanie a pravidlá     Esc = zmeniť mód     M = zvuk"), W / 2, 704, 16, "#c9bda6");
+  if (net.role !== "host" || touch) text((coop() ? `Náročnosť: ${diff().name}. Tri levely: škreti, pavúky a drak.` : "Hrá sa na dve víťazné kolá.") + " Špeciálny útok sa nabíja bojom." + (touch ? "" : "     N = ovládanie a pravidlá     Esc = zmeniť mód     M = zvuk"), W / 2, 704, 16, "#c9bda6");
 }
 function draw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
@@ -1581,13 +1609,13 @@ function draw() {
     text(game.won ? "Stredozem je zachránená!" : "Potvory tentoraz vyhrali", W / 2, 110, 54, "#ffd98a");
     text((game.won ? "Škreti, pavúky aj drak sú porazení" : `Koniec v leveli ${game.level + 1}: ${LEVELS[game.level].name}`) + `   (náročnosť: ${diff().name.toLowerCase()})`, W / 2, 158, 26);
     drawScore(200);
-    fighters.forEach((f, i, all) => { const s = f.c.h / (all.length > 2 ? 90 : 65), right = i % 2; ctx.save(); ctx.translate(all.length > 2 ? [60, W - 60, 150, W - 150][i] : right ? W - 145 : 145, 520 - (i > 1 ? 210 : 0)); ctx.scale((right ? -1 : 1) * s, s); drawFigure(f.c, game.won ? { arm: -0.9, wrist: -0.6 } : {}); ctx.restore(); });
+    fighters.forEach((f, i, all) => { const s = f.c.h / (all.length === 5 ? 130 : all.length > 2 ? 90 : 65), right = i % 2; ctx.save(); ctx.translate(all.length === 5 ? (right ? W - 100 : 100) : all.length > 2 ? [60, W - 60, 150, W - 150][i] : right ? W - 145 : 145, all.length === 5 ? 610 - 165 * (i >> 1) : 520 - (i > 1 ? 210 : 0)); ctx.scale((right ? -1 : 1) * s, s); drawFigure(f.c, game.won ? { arm: -0.9, wrist: -0.6 } : {}); ctx.restore(); });
     if (!touch) text(`F alebo I = ${game.won ? "hrať znova" : "skúsiť level znova"}     G alebo O = výber postáv`, W / 2, 570, 24);
   } else if (game.screen === "end") {
     ctx.fillStyle = "rgba(8,6,10,.72)"; ctx.fillRect(0, 0, W, H);
     const w = game.winner, c = fighters[w].c;
-    text(`Víťazí ${c.name}`, W / 2, 210, 60, "#ffd98a");
-    text(`Hráč ${w + 1}   ${game.wins[0]} : ${game.wins[1]}`, W / 2, 260, 28, PCOL[w]);
+    text(`Víťazí ${shortName(fighters[w])}`, W / 2, 210, 60, "#ffd98a");
+    text(`${game.nick[w] ? c.name : `Hráč ${w + 1}`}   ${game.wins[0]} : ${game.wins[1]}`, W / 2, 260, 28, PCOL[w]);
     ctx.save(); ctx.translate(W / 2 - 10, 530); ctx.scale(c.h / 65, c.h / 65); drawFigure(c, { arm: -0.9, wrist: -0.6 }); ctx.restore();
     if (!touch) text("F alebo I = odveta     G alebo O = výber postáv", W / 2, 620, 24);
   }
@@ -1598,14 +1626,17 @@ function draw() {
 }
 
 // ───────────── PRÍKAZY (klávesy, tlačidlá aj druhé zariadenie) ─────────────
-const VERSION = 2; // zvýš pri zmene správ medzi zariadeniami
-const LOCAL_CMDS = ["help", "credits", "net", "code", "full", "leave"];
+const VERSION = 3; // zvýš pri zmene správ medzi zariadeniami
+const LOCAL_CMDS = ["help", "credits", "net", "code", "full", "leave", "nick"];
 function cmd(name, extra = {}) {
   if (net.role === "guest" && !LOCAL_CMDS.includes(name)) return send({ k: "cmd", name, ...extra });
   run(name, extra, mine(), true);
 }
 function run(name, o, ps, local) { // ps = hráči na zariadení, z ktorého príkaz prišiel; local = toto zariadenie
-  if (name === "start") { if (practicing() && !paused) begin(); }
+  if (name === "start") {
+    if (practicing() && !paused) begin();
+    else if (local && net.role === "host" && game.screen === "select") startPractice(); // kto nepotvrdil, dostane postavu, na ktorej stojí
+  }
   else if (name === "esc") onEscape();
   else if (name === "menu") toMenu();
   else if (name === "unready") { for (const p of ps) game.ready[p] = false; }
@@ -1616,12 +1647,13 @@ function run(name, o, ps, local) { // ps = hráči na zariadení, z ktorého pr�
   else if (name === "credits") credits = credits ? 0 : performance.now();
   else if (name === "net") openDialog();
   else if (name === "leave") leaveNet();
-  else if (name === "full") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {});
+  else if (name === "full") toggleFull();
+  else if (name === "nick") openNicks();
   else if (name === "tap") tapCanvas(o.x, o.y, ps, local);
 }
 function setCount(n) {
   if (net.role) { if (net.role === "host") showCode(); return; }
-  if (n > 2) return openDialog("Traja a štyria hráči potrebujú aspoň dve zariadenia. Otvorte na nich túto stránku, jeden hru založí a ostatní zadajú jeho kód.");
+  if (n > 2) return openDialog();
   game.count = n; setMode("coop"); input.clear();
 }
 let noted = { s: "", t: -1e9 };
@@ -1630,7 +1662,7 @@ function tapCanvas(x, y, ps, local) { // ťuknutie do obrazu: výber módu, nár
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   if (game.screen === "mode" && y > 196 && y < 590) {
     const id = x < W / 2 ? "vs" : "coop";
-    if (id === "coop" && y > 495 && y < 537) { const k = Math.floor((x - 825) / 90); if (k >= 0 && k < 4) { if (local) setCount(k + 1); return; } }
+    if (id === "coop" && y > 495 && y < 537) { const k = Math.floor((x - 825) / 120); if (k >= 0 && k < 3) { if (local) setCount(k + 1); return; } }
     if (id === "coop" && y > 537) { const k = Math.floor((x - 825) / 120); if (k >= 0 && k < 3) { setMode(id); game.diff = k; return; } }
     if (game.mode === id) toSelect(); else setMode(id);
   } else if (game.screen === "select") {
@@ -1701,27 +1733,38 @@ addEventListener("contextmenu", (e) => { if (touch) e.preventDefault(); });
 if (matchMedia("(pointer: coarse)").matches) enableTouch();
 
 let sysKey = "";
+const FULL_ICON = '<svg viewBox="0 0 20 20" width="20" height="20" style="display:block;pointer-events:none"><path d="M2 8V2h6M12 2h6v6M18 12v6h-6M8 18H2v-6" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>';
+const canFull = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled), fullEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+async function toggleFull() {
+  const d = document, r = d.documentElement;
+  try {
+    if (fullEl()) return await (d.exitFullscreen ? d.exitFullscreen() : d.webkitExitFullscreen());
+    await (r.requestFullscreen ? r.requestFullscreen() : r.webkitRequestFullscreen());
+    await screen.orientation?.lock?.("landscape"); // kde to prehliadač dovolí, ostane obraz naležato
+  } catch { /* prehliadač to nedovolil */ }
+}
 function updateSys() { // malé tlačidlá podľa toho, čo sa práve deje
   let L = [];
   const s = game.screen;
   if (!$("dlg").hidden) L = [];
   else if (credits) L = [["credits", "Zavrieť"]];
   else if (help) L = touch ? [["help", "Zavrieť", 1]] : [];
-  else if (s === "mode") L = [...(net.role === "host" ? [["code", "Kód a hráči"]] : []), net.role ? ["leave", "Odpojiť"] : ["net", "Viac zariadení"], ["credits", "Autori"], ...(touch ? [["help", "Ovládanie"], ...(document.fullscreenEnabled ? [["full", "Celá obrazovka"]] : [])] : [])];
+  else if (s === "mode") L = [...(net.role === "host" ? [["code", "Kód a hráči"]] : []), net.role ? ["leave", "Odpojiť"] : ["net", "Viac zariadení"], ["nick", "Prezývky"], ["credits", "Autori"], ...(touch ? [["help", "Ovládanie"], ...(fullEl() ? [["full", "Zmenšiť"]] : [])] : [])];
+  else if (s === "select") L = [...(net.role === "host" ? [["start", "Štart", 1]] : []), ...(touch ? [["esc", "Späť"], ...mine().some((p) => game.ready[p]) ? [["unready", "Zmeniť postavu"]] : [], ["nick", "Prezývky"], ["help", "Ovládanie"]] : [])];
   else if (!touch) L = paused && net.role === "host" ? [["code", "Kód a hráči"]] : [];
-  else if (s === "select") L = [["esc", "Späť"], ...mine().some((p) => game.ready[p]) ? [["unready", "Zmeniť postavu"]] : [], ["help", "Ovládanie"]];
   else if (s === "end") L = [["ok", coop() ? (game.won ? "Hrať znova" : "Skúsiť znova") : "Odveta", 1], ["menu", "Výber postáv"]];
   else if (paused) L = [["esc", "Pokračovať", 1], ["menu", "Výber postáv"], ["help", "Ovládanie"], ...(net.role === "host" ? [["code", "Kód a hráči"]] : [])];
   else if (game.phase === "practice") L = [["start", "Začať", 1], ["esc", "Pauza"]];
   else if (game.phase === "clear" && game.t > 80) L = [["ok", "Ďalej", 1]];
   else L = [["esc", "Pauza"]];
+  if (touch && canFull && !fullEl() && $("dlg").hidden) L.push(["full", s === "select" && !help || s === "fight" && !paused && !help ? FULL_ICON : "Celá obrazovka"]); // aj po otočení mobilu, keď sa celá obrazovka zruší
   const key = JSON.stringify(L);
   if (key === sysKey) return;
   sysKey = key;
   $("sys").className = touch && s === "fight" && !paused && !help ? "mid" : "";
-  $("sys").innerHTML = L.map(([c, name, main]) => `<button data-c="${c}"${main ? ' class="main"' : ""}>${name}</button>`).join("");
+  $("sys").innerHTML = L.map(([c, name, main]) => `<button data-c="${c}"${main ? ' class="main"' : ""}${c === "full" ? ' aria-label="Celá obrazovka"' : ""}>${name}</button>`).join("");
 }
-$("sys").addEventListener("click", (e) => { const c = e.target.dataset.c; if (c) { wakeAudio(); e.target.blur(); cmd(c); } });
+$("sys").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { wakeAudio(); b.blur(); cmd(b.dataset.c); } });
 
 // ───────────── VIAC ZARIADENÍ (WebRTC cez PeerJS) ─────────────
 // Hostiteľ počíta celú hru a posiela stav, ostatné zariadenia posielajú len akcie a kreslia.
@@ -1729,7 +1772,7 @@ const PEER_PREFIX = "suboj-o-stredozem-";
 const PEER_OPTIONS = {}; // vlastný PeerServer: { host, port, path, secure }
 const REFUSED = {
   bad: "Zariadenia majú rôzne verzie hry. Obnovte stránku na všetkých.",
-  full: "Hra je plná, hrať môžu najviac štyria.",
+  full: "Hra je plná, hrať môžu najviac piati.",
   busy: "Súboj už beží. Pripoj sa, keď sa hráči vrátia na výber postáv.",
 };
 const send = (m) => { if (net.conn?.open) net.conn.send(m); };
@@ -1742,17 +1785,26 @@ function sendKeys(i, a, down) {
 }
 function dialog(html) { $("dlg").hidden = false; $("dlg").firstElementChild.innerHTML = html; }
 function closeDialog() { $("dlg").hidden = true; if (!net.role) dropPeer(); }
+const nickRow = (n) => `<div class="row">${[0, 1].slice(0, n).map((i) => `<input class="nick" data-nick="${i}" maxlength="12" placeholder="${n > 1 ? `${i + 1}. hráč: ` : ""}prezývka" aria-label="Prezývka ${i + 1}. hráča" autocomplete="off">`).join("")}</div>`;
+const fillNicks = () => { for (const el of $("dlg").querySelectorAll("[data-nick]")) el.value = myNicks[el.dataset.nick]; };
+$("dlg").addEventListener("input", (e) => { if (e.target.dataset.nick) setNick(+e.target.dataset.nick, e.target.value); });
+function openNicks() {
+  dialog(`<h2>Prezývky</h2><p>Ukážu sa v hre aj vo vyhodnotení. Uvidia ich všetci pripojení, preto radšej nepíš celé meno.</p>${nickRow(net.role ? net.mine.length : 2)}
+    <div class="row"><button class="main" data-d="close">Hotovo</button></div>`);
+  fillNicks();
+}
 function openDialog(msg = "") {
   const pick = (n, s) => `<button data-d="want" data-n="${n}"${net.want === n ? ' class="main"' : ""}>${s}</button>`;
-  dialog(`<h2>Hra z viacerých zariadení</h2><p id="msg">${msg || "Otvorte túto stránku na všetkých zariadeniach. Jeden hru založí, ostatní zadajú jeho kód. Spolu môžu hrať najviac štyria."}</p>
-    <div class="row">${pick(1, "Tu hrá jeden")}${pick(2, "Tu hrajú dvaja")}</div>
+  dialog(`<h2>Hra z viacerých zariadení</h2><p id="msg">${msg || "Otvorte túto stránku na všetkých zariadeniach. Jeden hru založí, ostatní zadajú jeho kód. Spolu môžu hrať najviac piati."}</p>
+    <div class="row">${pick(1, "Tu hrá jeden")}${pick(2, "Tu hrajú dvaja")}</div>${nickRow(net.want)}
     <div class="row"><button class="main" data-d="host">Založiť hru</button></div>
     <div class="row"><input id="join" inputmode="numeric" maxlength="6" placeholder="kód" aria-label="Kód hry" autocomplete="off"><button data-d="join">Pripojiť sa</button></div>
     <div class="row"><button data-d="close">Zavrieť</button></div>`);
+  fillNicks();
 }
 function showCode() { // hostiteľ: kód a počet pripojených
   if (net.role !== "host") return;
-  dialog(`<h2>Kód hry</h2><div id="code">${net.code}</div><p>Na ďalšom zariadení zvoľ „Viac zariadení“ a zadaj tento kód.</p><p id="joined">Pripojení hráči: ${game.players.length} zo ${MAXP}</p>
+  dialog(`<h2>Kód hry</h2><div id="code">${net.code}</div><p>Na ďalšom zariadení zvoľ „Viac zariadení“ a zadaj tento kód.</p><p id="joined">Pripojení hráči: ${game.players.length} z ${MAXP}</p>
     <div class="row"><button class="main" data-d="close">Hrať</button>${location.protocol.startsWith("http") ? '<button data-d="link">Poslať odkaz</button>' : ""}<button data-d="back">Zrušiť hru</button></div>`);
 }
 $("dlg").addEventListener("click", (e) => {
@@ -1768,7 +1820,7 @@ $("dlg").addEventListener("click", (e) => {
     else navigator.clipboard?.writeText(url).then(() => { e.target.textContent = "Skopírované"; }, () => {});
   }
 });
-$("dlg").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "join") joinGame(e.target.value); if (e.key === "Escape") closeDialog(); });
+$("dlg").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "join") joinGame(e.target.value); if (e.key === "Enter" && e.target.dataset.nick && !$("join")) closeDialog(); if (e.key === "Escape") { e.stopPropagation(); closeDialog(); } });
 function dropPeer() {
   const { peer, conn, guests } = net;
   Object.assign(net, { role: null, mine: [], guests: [], code: "", peer: null, conn: null, ev: [], hold: false });
@@ -1796,14 +1848,14 @@ function newPeer(id) {
 // Miesta hráčov: hostiteľ má prvé, ostatní nasledujúce. Volá sa len mimo rozohranej hry.
 function seats() {
   if (net.role === "guest") return;
-  if (!net.role) { game.players = coop() && game.count === 1 ? [0] : [0, 1]; return; }
+  if (!net.role) { game.players = coop() && game.count === 1 ? [0] : [0, 1]; return syncNicks(); }
   const cursor = [...game.cursor], ready = [...game.ready];
   let n = 0;
   const move = (slots) => slots.map((p) => { game.cursor[n] = cursor[p]; game.ready[n] = ready[p]; return n++; });
   net.mine = move(net.mine);
   for (const g of net.guests) g.slots = move(g.slots);
   for (let p = n; p < MAXP; p++) { game.cursor[p] = cursor.find((c, i) => i >= n && !game.cursor.slice(0, p).includes(c)) ?? game.cursor[p]; game.ready[p] = false; }
-  game.players = SLOTS.slice(0, n);
+  game.players = SLOTS.slice(0, n); syncNicks();
   if (n > 2) game.mode = "coop";
   if (n === 1 && !coop() && game.screen === "select") game.screen = "mode"; // na súboj treba dvoch
 }
@@ -1816,13 +1868,13 @@ function playersChanged(s) {
     fighters = fighters.filter((f) => all.includes(f.p));
     for (const p of all) if (!fighters.some((f) => f.p === p)) fighters.push(Object.assign(makeFighter(p, CHARS[game.cursor[p]]), { team: 0, x: W / 2, y: 200, onGround: false, mercy: 90 }));
     fighters.sort((a, b) => a.p - b.p);
-    game.players = all;
+    game.players = all; syncNicks();
   } else if (running) toMenu();
   else { input.clear(); seats(); }
   note(s);
   if (!$("dlg").hidden && $("joined")) showCode();
 }
-const names = (slots) => slots.map((p) => p + 1).join(" a ");
+const names = (g) => g.slots.map((p, i) => g.nicks[i] || `Hráč ${p + 1}`).join(" a ");
 let pending = 0; // pokusy o pripojenie za posledných 15 sekúnd
 function hostGame() {
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000), peer = newPeer(PEER_PREFIX + code);
@@ -1838,7 +1890,7 @@ function hostGame() {
   peer.on("connection", (conn) => {
     if (++pending > 8) { pending--; conn.close(); return; } // záplava pokusov o pripojenie
     setTimeout(() => pending--, 15000);
-    const g = { conn, slots: null, seen: 0, last: performance.now() };
+    const g = { conn, slots: null, nicks: [], seen: 0, last: performance.now() };
     conn.on("data", (m) => hostReceive(g, m));
     conn.on("close", () => dropGuest(g));
     setTimeout(() => { if (!g.slots) conn.close(); }, 15000);
@@ -1855,7 +1907,7 @@ function joinGame(raw) {
     const conn = net.conn = peer.connect(PEER_PREFIX + code, { reliable: false, serialization: "json" });
     conn.on("open", () => {
       Object.assign(net, { role: "guest", mine: [], seq: 0, seen: 0, last: performance.now() });
-      sendKeys(0, null); send({ k: "ping", v: VERSION, want: net.want, n: ++net.seq, held: heldList() });
+      sendKeys(0, null); send({ k: "ping", v: VERSION, want: net.want, nicks: myNicks, n: ++net.seq, held: heldList() });
       $("dlg").hidden = true; input.clear();
       setTimeout(() => peer.disconnect(), 3000); // zoznamovacia služba už netreba
     });
@@ -1873,19 +1925,20 @@ function dropGuest(g) {
   if (!net.guests.includes(g)) return;
   net.guests = net.guests.filter((o) => o !== g);
   g.conn.close();
-  playersChanged(`Odpojil sa hráč ${names(g.slots)}`);
+  playersChanged(`Odpojenie: ${names(g)}`);
 }
 function hostReceive(g, m) {
   if (net.role !== "host" || !m || typeof m !== "object" || g.refused) return;
   if (m.k !== "cmd" && !Number.isSafeInteger(m.n)) return;
   g.last = performance.now();
+  if (Array.isArray(m.nicks)) { const old = g.nicks.join(); g.nicks = [0, 1].map((i) => cleanNick(m.nicks[i])); if (g.slots && g.nicks.join() !== old) syncNicks(); }
   if (!g.slots) { // prvá správa: pridelí miesta
     if (m.v === undefined) return;
     const taken = [net.mine, ...net.guests.map((o) => o.slots)].flat(), free = SLOTS.filter((p) => !taken.includes(p)), want = m.want === 2 ? 2 : 1;
     const no = m.v !== VERSION ? "bad" : (game.screen === "fight" || game.screen === "end") && !coop() ? "busy" : free.length < want ? "full" : null;
     if (no) { g.refused = true; g.conn.send({ k: no }); setTimeout(() => g.conn.close(), 1000); return; }
     g.slots = free.slice(0, want); net.guests.push(g);
-    playersChanged(`Pripojil sa hráč ${names(g.slots)}`);
+    playersChanged(`Pripojenie: ${names(g)}`);
   }
   if (Array.isArray(m.held) && m.n > g.seen) {
     g.seen = m.n;
@@ -1933,6 +1986,7 @@ function applyState(m) {
   const now = performance.now(), prev = new Map([...fighters, ...mobs, ...world.shots].map((o) => [o.id, o]));
   net.gap = clamp(now - net.last, 16, 100); net.last = now;
   Object.assign(game, m.g); game.queue = { length: m.g.left }; paused = !!m.pause;
+  game.nick = SLOTS.map((i) => cleanNick(m.g.nick?.[i]));
   fighters = m.f.map(unpackUnit); mobs = m.m.map(unpackUnit);
   Object.assign(world, { shots: m.s.map((s) => ({ ...s, by: s.by && { x: s.by[0], y: s.by[1], c: { h: s.by[2] } } })), walls: m.w.map(([x, t]) => ({ x, t })), bolts: m.b.map(([x, t]) => ({ x, t })),
     houses: m.h, rocks: m.r, rings: m.o, texts: m.t, shake: m.q, plats: LAYOUTS[ARENAS[game.arena].layout].map(([x, y, w]) => ({ x, y, w })) });
@@ -1950,7 +2004,7 @@ function guestFrame(now) {
 }
 setInterval(() => { // kontrola, či ostatní žijú
   if (net.role === "guest") {
-    send({ k: "ping", v: VERSION, want: net.want, n: ++net.seq, held: heldList() });
+    send({ k: "ping", v: VERSION, want: net.want, nicks: myNicks, n: ++net.seq, held: heldList() });
     if (performance.now() - net.last > 20000 && document.visibilityState === "visible") lost(net.conn);
   } else for (const g of [...net.guests]) if (performance.now() - g.last > 15000) dropGuest(g);
 }, 1000);
@@ -1972,10 +2026,11 @@ function frame(now) {
   }
   draw();
   if (net.role === "guest" && now - net.last > 2500) banner("Čakám na spojenie…");
-  else if (net.hold) banner(net.role === "host" ? `Čakám na hráča ${net.guests.filter((g) => now - g.last > 4000).flatMap((g) => g.slots).map((p) => p + 1).join(", ")}…` : "Čakám na iného hráča…");
+  else if (net.hold) banner(net.role === "host" ? `Čakám: ${net.guests.filter((g) => now - g.last > 4000).map(names).join(", ")}…` : "Čakám na iného hráča…");
   if (now - noted.t < 3500) { ctx.fillStyle = "rgba(8,6,10,.9)"; ctx.fillRect(W / 2 - 260, 330, 520, 50); text(noted.s, W / 2, 363, 24, "#ffd98a", "center", undefined, 500); }
   updatePads(); updateSys();
 }
+syncNicks();
 requestAnimationFrame(frame);
 </script>
 </body>
