@@ -15,22 +15,33 @@
   body, button { font-family: system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   body.touch { align-items: start; touch-action: none; }
   [hidden] { display: none !important; }
-  /* dotykové tlačidlá; --s = veľkosť tlačidla */
-  #pads { position: fixed; inset: 0; pointer-events: none; z-index: 2; --s: min(17vh, 10vw, 104px); }
-  #pads.two { --s: min(16vh, 10.4vw, 104px); }
-  .pad { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, var(--s)); gap: 8px; }
-  .pad.l { left: calc(10px + env(safe-area-inset-left)); }
-  .pad.r { right: calc(10px + env(safe-area-inset-right)); }
-  #pads.two .pad { grid-template-columns: repeat(4, var(--s)); gap: 5px; }
-  .pad i { height: var(--s); border-radius: 22%; border: 2px solid var(--c); background: rgba(20, 14, 20, .6); color: #fff; display: grid; place-items: center; font: 700 calc(var(--s) * .19) system-ui, sans-serif; pointer-events: auto; touch-action: none; }
-  .pad i.on { background: var(--c); color: #120c12; }
-  .pad i.off { opacity: .4; }
-  .pad i.ready { background: rgba(255, 211, 77, .85); color: #241a00; }
-  .pad svg { width: 46%; fill: currentColor; pointer-events: none; }
+  /* dotykové tlačidlá: vľavo kruh s pohybom, vpravo v rohu útoky; --s = základná veľkosť */
+  #pads { position: fixed; inset: 0; pointer-events: none; z-index: 2; --s: min(19vh, 10vw, 104px); --in: calc(10px + env(safe-area-inset-left)); --out: calc(10px + env(safe-area-inset-right)); }
+  #pads.two { --s: min(16vh, 7.1vw, 100px); }
+  .pad { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom)); height: calc(var(--s) * 2.38); left: var(--in); right: var(--out); }
+  #pads.two .pad { width: calc(var(--s) * 4.85); }
+  #pads.two .pad:first-child { right: auto; }
+  #pads.two .pad:last-child { left: auto; }
+  .disc { position: absolute; left: 0; bottom: 0; width: calc(var(--s) * 2.3); height: calc(var(--s) * 2.3); pointer-events: auto; touch-action: none; }
+  .disc svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .disc g { color: var(--c); }
+  .disc .w { fill: currentColor; fill-opacity: .2; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+  .disc .on .w { fill-opacity: .75; }
+  .disc text { font: 700 7.5px system-ui, sans-serif; fill: #fff; text-anchor: middle; }
+  .pad i { position: absolute; box-sizing: border-box; width: var(--d); height: var(--d); border-radius: 50%; border: 2.5px solid var(--c); background: rgba(27, 21, 33, .85); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font: 700 max(9px, calc(var(--d) * .145)) / 1 system-ui, sans-serif; pointer-events: auto; touch-action: none; }
+  .pad i svg { height: 50%; fill: var(--c); pointer-events: none; }
+  .pad .attack { --c: #ff6b57; --d: calc(var(--s) * 1.44); right: 0; bottom: 0; }
+  .pad .ability { --c: #ffa63d; --d: calc(var(--s) * .92); right: calc(var(--s) * 1.452); bottom: 0; }
+  .pad .special { --c: #ffd93d; --d: calc(var(--s) * .92); right: 0; bottom: calc(var(--s) * 1.452); }
+  .pad i.off { opacity: .45; }
+  .pad i.on, .pad i.ready { background: var(--c); color: #241a00; }
+  .pad i.on svg, .pad i.ready svg { fill: #241a00; }
+  .pad i.ready { box-shadow: 0 0 16px var(--c); }
   #sys { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(6px + env(safe-area-inset-bottom)); z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: max-content; max-width: 96vw; }
-  #sys.mid { max-width: calc(100vw - 4 * min(17vh, 10vw, 104px) - 60px); }
+  #sys.mid { max-width: calc(100vw - 4.75 * min(19vh, 10vw, 104px) - 40px); }
+  #pads.two ~ #sys.mid { max-width: calc(100vw - 9.7 * min(16vh, 7.1vw, 100px) - 34px); }
   @media (max-height: 420px) { #sys:not(.mid) button { font-size: 14px; padding: 6px 11px; } }
-  @media (max-aspect-ratio: 3/2) { #pads.two ~ #sys.mid { bottom: auto; top: calc(6px + env(safe-area-inset-top)); max-width: 96vw; } }
+  @media (max-aspect-ratio: 3/2) { #pads.two ~ #sys.mid { bottom: auto; top: calc(6px + env(safe-area-inset-top)); max-width: 96vw; } #pads.two .pad { width: calc(50vw - 24px); } }
   button { font-size: 16px; font-weight: 700; min-height: 40px; padding: 6px 16px; border-radius: 10px; border: 2px solid #7a6458; background: rgba(43, 28, 36, .92); color: #ffe9b0; cursor: pointer; }
   button.main { background: #4f8a3f; border-color: #8fe07a; color: #fff; }
   button:focus-visible, input:focus-visible { outline: 3px solid #ffd34d; }
@@ -97,7 +108,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // ───────────── VSTUP ─────────────
 // Hra pozná len akcie hráčov. Klávesnica je jeden zdroj; dotykové tlačidlá
 // na mobile stačí neskôr napojiť na input.press / input.release.
-const ACTIONS = ["left", "right", "up", "down", "attack", "ability", "special", "dodge"];
+const ACTIONS = ["left", "right", "up", "down", "attack", "ability", "special"];
 const input = {
   held: SLOTS.map(() => ({})), queue: SLOTS.map(() => ({})), hit: SLOTS.map(() => ({})),
   press(p, a) { if (!this.held[p][a]) this.queue[p][a] = true; this.held[p][a] = true; },
@@ -473,7 +484,7 @@ for (const { wpn: w } of CHARS) {
   w.heavy = { dmg: w.dmg * 1.6, reach: w.reach * 1.1, wind: w.wind + 17, act: 6, rec: w.rec + 9, kb: w.kb * 1.5 };
 }
 // Úskok: dvojité ťuknutie do strany
-const DODGE = { tap: 16, safe: 11, total: 28, cd: 95, speed: 13 };
+const DODGE = { tap: 18, safe: 11, total: 28, cd: 95, speed: 13 };
 
 // ───────────── STAV ─────────────
 let paused = false, help = false;
@@ -660,12 +671,12 @@ function updateFighter(f) {
   tickDot(f);
   const free = active && !f.stun && !f.atk && !f.dash && !f.dodge;
   let dodgeTo = 0;
+  if (hit.up || hit.down) f.tap = null; // palec prešiel po kruhu cez skok alebo obranu, to nie je dvojité ťuknutie
   if (active) for (const [k, d] of [["left", -1], ["right", 1]]) if (hit[k]) {
     const twice = f.tap && f.tap.d === d && game.t - f.tap.t <= DODGE.tap;
     f.tap = twice ? null : { d, t: game.t };
     if (twice) dodgeTo = d;
   }
-  if (hit.dodge) dodgeTo = held.left ? -1 : held.right ? 1 : f.dir; // tlačidlo na dotykovom displeji
   if (active && dodgeTo) {
     if (free && f.onGround && !f.dodgeCd) {
       f.dodge = 1; f.dodgeDir = dodgeTo; f.dodgeCd = DODGE.cd;
@@ -1626,7 +1637,7 @@ function draw() {
 }
 
 // ───────────── PRÍKAZY (klávesy, tlačidlá aj druhé zariadenie) ─────────────
-const VERSION = 3; // zvýš pri zmene správ medzi zariadeniami
+const VERSION = 4; // zvýš pri zmene správ medzi zariadeniami
 const LOCAL_CMDS = ["help", "credits", "net", "code", "full", "leave", "nick"];
 function cmd(name, extra = {}) {
   if (net.role === "guest" && !LOCAL_CMDS.includes(name)) return send({ k: "cmd", name, ...extra });
@@ -1684,9 +1695,31 @@ canvas.addEventListener("pointerup", (e) => {
 });
 
 // ───────────── DOTYKOVÉ OVLÁDANIE ─────────────
-const ARROW = (d) => `<svg viewBox="0 0 10 10"><path d="${d < 0 ? "M8 1V9L1 5z" : "M2 1V9L9 5z"}"/></svg>`;
-const PAD_LABEL = { left: ARROW(-1), right: ARROW(1), up: "Skok", down: "Obrana", dodge: "Úskok", attack: "Úder", ability: "Schopnosť", special: "Špeciál" };
-let padKey = "", padPressed = [{}, {}];
+const ICON = {
+  up: '<path d="M12 3 4 12h5v3h6v-3h5zM7 18h10v2.500H7z"/>', left: '<path d="M15 4 6 12l9 8z"/>', right: '<path d="M9 4l9 8-9 8z"/>',
+  down: '<path d="M12 2l8 3v6c0 5.500-3.400 9-8 11-4.600-2-8-5.500-8-11V5z"/><path d="M12 5v14c3-1.700 5-4.300 5-8V7z" fill="#0004"/>',
+  attack: '<path d="M20.500 2.500l-1 5-9.300 9.300-3-3L16.500 4.500z"/><path d="M5 12.500l6.500 6.500-1.600 1.600-2.500-2.500-3 3-1.500-1.500 3-3-2.500-2.500z"/>',
+  ability: '<path d="M12 2c2 4 6 5.500 6 11a6 6 0 0 1-12 0c0-2.500 1.200-4 2.300-5 .2 1.600.9 2.500 1.900 2.800C9.800 7.500 10.500 4.500 12 2z"/><path d="M12 12c1.200 1.500 2.500 2.300 2.500 4.200a2.500 2.500 0 0 1-5 0c0-1.900 1.300-2.700 2.500-4.200z" fill="#fff9"/>',
+  special: '<path d="M14 1 4 14h6l-2 9 11-14h-7z"/>',
+};
+// Diely kruhu: akcia, stred v stupňoch (0 = hore, v smere hodín), farba, miesto ikony, popis
+const WEDGES = [["up", 0, "#7fd4ff", 50, 15, "Skok", 31.5], ["right", 90, "#e9edf5", 81, 50], ["down", 180, "#6fa8ff", 50, 77, "Obrana", 94], ["left", 270, "#e9edf5", 19, 50]];
+const discHTML = (p) => `<div class="disc" data-disc="${p}"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49.6" fill="#1b1521" fill-opacity=".8" stroke="${PCOL[mine()[p]]}"/>${WEDGES.map(([a, deg, c, x, y, s, sy]) =>
+  `<g data-p="${p}" data-a="${a}" style="--c:${c}"><path class="w" transform="rotate(${deg} 50 50)" d="M50 47 L16.5 13.5 A47.5 47.5 0 0 1 83.5 13.5 Z"/><g transform="translate(${x - 9} ${y - 9}) scale(.75)" fill="${c}">${ICON[a]}</g>${s ? `<text x="50" y="${sy}">${s}</text>` : ""}</g>`).join("")}</svg></div>`;
+const padHTML = (p) => `<div class="pad">${discHTML(p)}${["ability", "special", "attack"].map((a, i) => `<i class="${a}" data-p="${p}" data-a="${a}"><svg viewBox="0 0 24 24">${ICON[a]}</svg>${LABELS[[1, 2, 0][i]]}</i>`).join("")}</div>`;
+// Smer podľa uhla palca od stredu kruhu. Šikmo hore platí skok aj smer naraz, obrana je vždy sama.
+// Kto už smer drží, má o kúsok širší diel, aby na hranici neblikal.
+function discDirs(dx, dy, r, was) {
+  if (Math.hypot(dx, dy) < r * 0.14) return was;
+  const deg = Math.atan2(dx, -dy) * 180 / Math.PI, now = {}; // 0 = hore, kladné = vpravo
+  const near = (a, mid, half) => Math.abs((deg - mid + 540) % 360 - 180) < half + (was[a] ? 6 : 0);
+  if (near("down", 180, 45)) return { down: true };
+  if (near("up", 0, 60)) now.up = true;
+  if (deg > 0 && (was.right ? deg > 24 : deg > 30)) now.right = true;
+  if (deg < 0 && (was.left ? deg < -24 : deg < -30)) now.left = true;
+  return now;
+}
+let padKey = "", padPressed = [{}, {}], discTouch = new Map(); // prst → hráč a smery, ktoré na kruhu drží
 function enableTouch() {
   if (touch) return;
   touch = true; document.body.classList.add("touch");
@@ -1698,15 +1731,12 @@ function updatePads() {
   if (key !== padKey) {
     padKey = key; releasePads();
     $("pads").hidden = !show; $("pads").className = mine().length === 1 ? "" : "two";
-    const pad = (p, side, list) => `<div class="pad ${side}" style="--c:${PCOL[mine()[p]]}">${list.map((a) => `<i data-p="${p}" data-a="${a}">${PAD_LABEL[a]}</i>`).join("")}</div>`;
-    $("pads").innerHTML = !show ? "" : mine().length === 1
-      ? pad(0, "l", ["down", "dodge", "left", "right"]) + pad(0, "r", ["ability", "special", "up", "attack"])
-      : pad(0, "l", ["down", "dodge", "ability", "special", "left", "right", "up", "attack"]) + pad(1, "r", ["down", "dodge", "ability", "special", "left", "right", "up", "attack"]);
+    $("pads").innerHTML = show ? mine().map((_, i) => padHTML(i)).join("") : "";
   }
   if (show && game.screen === "fight") for (const el of $("pads").querySelectorAll("i")) {
     const f = fighters.find((o) => o.p === mine()[el.dataset.p]), a = el.dataset.a;
     if (!f) continue;
-    el.classList.toggle("off", (a === "ability" && f.cd > 0) || (a === "dodge" && f.dodgeCd > 0) || (a === "special" && f.rage < 100));
+    el.classList.toggle("off", (a === "ability" && f.cd > 0) || (a === "special" && f.rage < 100));
     el.classList.toggle("ready", a === "special" && f.rage >= 100);
   }
 }
@@ -1717,12 +1747,24 @@ function setPads(now) {
   }
   padPressed = now;
 }
-function releasePads() { setPads([{}, {}]); }
+function releasePads() { discTouch.clear(); setPads([{}, {}]); }
 function scanTouches(e) { // prst sa môže po tlačidlách aj posúvať
   e.preventDefault(); wakeAudio();
   const now = [{}, {}];
+  if (e.type === "touchstart") for (const t of e.changedTouches) {
+    const d = t.target.closest?.(".disc");
+    if (d) discTouch.set(t.identifier, { d, p: +d.dataset.disc, on: {} });
+  }
+  for (const id of discTouch.keys()) if (![...e.touches].some((t) => t.identifier === id)) discTouch.delete(id);
   for (const t of e.touches) {
-    const el = document.elementFromPoint(t.clientX, t.clientY)?.closest?.("[data-a]");
+    const c = discTouch.get(t.identifier);
+    if (c) { // prst, ktorý začal na kruhu, ho ovláda, aj keď zíde za okraj
+      const r = c.d.getBoundingClientRect();
+      c.on = discDirs(t.clientX - r.left - r.width / 2, t.clientY - r.top - r.height / 2, r.width / 2, c.on);
+      Object.assign(now[c.p], c.on);
+      continue;
+    }
+    const el = document.elementFromPoint(t.clientX, t.clientY)?.closest?.("i[data-a]");
     if (el) now[el.dataset.p][el.dataset.a] = true;
   }
   setPads(now);
